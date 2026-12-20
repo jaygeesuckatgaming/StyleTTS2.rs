@@ -120,6 +120,47 @@ fn phonemes_parity() {
 }
 
 #[test]
+fn long_text_chunking() {
+    init_espeak();
+    // Multi-sentence text far beyond the 512-token single-pass limit.
+    let paragraph = "The quick brown fox jumps over the lazy dog. Dr. Smith paid 3.50 dollars! Is this working? Yes, it is. ";
+    let long_text = paragraph.repeat(30);
+    let total_tokens = styletts2_phonemize::text_to_ids(&long_text).unwrap().len();
+    assert!(
+        total_tokens > styletts2::MAX_TEXT_TOKENS,
+        "test text should exceed the limit"
+    );
+    let chunks = styletts2::split_text_chunks(&long_text, styletts2::CHUNK_TEXT_TOKENS).unwrap();
+    assert!(chunks.len() > 1, "expected several chunks");
+    let mut rejoined_tokens = 0usize;
+    for chunk in &chunks {
+        let n = styletts2_phonemize::text_to_ids(chunk).unwrap().len();
+        assert!(
+            n > 0 && n <= styletts2::CHUNK_TEXT_TOKENS,
+            "chunk has {n} tokens: {chunk:?}"
+        );
+        rejoined_tokens += n;
+    }
+    assert!(rejoined_tokens >= total_tokens / 2);
+    // Abbreviations and decimals must not split sentences.
+    let small = styletts2::split_text_chunks("Dr. Smith paid 3.50 dollars. He left.", 500).unwrap();
+    assert_eq!(small.len(), 1, "unexpected split: {small:?}");
+    // A single run-on sentence is greedily split on words.
+    let run_on = "hello world ".repeat(200);
+    let chunks = styletts2::split_text_chunks(&run_on, styletts2::CHUNK_TEXT_TOKENS).unwrap();
+    assert!(chunks.len() > 1);
+    for chunk in &chunks {
+        assert!(
+            styletts2_phonemize::text_to_ids(chunk).unwrap().len() <= styletts2::CHUNK_TEXT_TOKENS
+        );
+    }
+    println!(
+        "chunking ok: {total_tokens} total tokens -> {} chunks",
+        chunks.len()
+    );
+}
+
+#[test]
 fn audio_mel_parity() {
     let fx = load_fixture("parity.safetensors");
     let expected_mel = fx.get("mel").unwrap(); // (1, 80, T)

@@ -2,13 +2,21 @@
 //! checkpoint, matching `styletts2importable.py`.
 
 use crate::audio;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::model::diffusion::sample_style;
 use crate::model::StyleTts2Model;
 use crate::rng::NoiseProvider;
 use candle_core::{DType, Device, Tensor};
 use candle_nn::Module;
 use std::path::Path;
+
+/// PL-BERT's fixed positional embedding table has 512 entries, so a single
+/// forward pass cannot exceed this many tokens (the Python reference has the
+/// same limit and works around it by splitting text into sentence chunks).
+pub const MAX_TEXT_TOKENS: usize = 512;
+
+/// Maximum token count per chunk when long text is split automatically.
+pub const CHUNK_TEXT_TOKENS: usize = 500;
 
 #[derive(Debug, Clone)]
 pub struct SynthesizeOptions {
@@ -76,6 +84,16 @@ pub fn forward(
 ) -> Result<ForwardOutputs> {
     let device = ref_style.device();
     let seq = tokens.len();
+    if seq == 0 {
+        return Err(Error::msg(
+            "no phoneme tokens (empty text after phonemization)",
+        ));
+    }
+    if seq > MAX_TEXT_TOKENS {
+        return Err(Error::msg(format!(
+            "text has {seq} tokens but a single forward pass supports at most {MAX_TEXT_TOKENS}; use synthesize_long / split the text into sentences"
+        )));
+    }
     let tokens_t = Tensor::from_vec(tokens.to_vec(), (1, seq), device)?;
 
     let t_en = model.text_encoder.forward(&tokens_t)?; // (1, 512, T)
@@ -160,7 +178,141 @@ pub fn forward(
     })
 }
 
-/// Text -> 24 kHz mono waveform.
+/// Splits text into sentence-like chunks (similar in spirit to `txtsplit` used
+/// by `watcher.py`), keeping each chunk within `max_tokens` StyleTTS2 tokens.
+/// Very long sentences are greedily split on whitespace when necessary.
+pub fn split_text_chunks(text: &str, max_tokens: usize) -> Result<Vec<String>> {
+    let sentences = split_sentences(text);
+    let mut chunks: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for sentence in sentences {
+        let sentence = sentence.trim();
+        if sentence.is_empty() {
+            continue;
+        }
+        let candidate = if current.is_empty() {
+            sentence.to_string()
+        } else {
+            format!("{current} {sentence}")
+        };
+        if styletts2_phonemize::text_to_ids(&candidate)?.len() <= max_tokens {
+            current = candidate;
+            continue;
+        }
+        if !current.is_empty() {
+            chunks.push(std::mem::take(&mut current));
+        }
+        if styletts2_phonemize::text_to_ids(sentence)?.len() <= max_tokens {
+            current = sentence.to_string();
+            continue;
+        }
+        // Single sentence longer than the limit: greedily split on words.
+        let mut piece = String::new();
+        for word in sentence.split_whitespace() {
+            let candidate = if piece.is_empty() {
+                word.to_string()
+            } else {
+                format!("{piece} {word}")
+            };
+            if styletts2_phonemize::text_to_ids(&candidate)?.len() <= max_tokens {
+                piece = candidate;
+            } else {
+                if !piece.is_empty() {
+                    chunks.push(std::mem::take(&mut piece));
+                }
+                if styletts2_phonemize::text_to_ids(word)?.len() > max_tokens {
+                    return Err(Error::msg(format!(
+                        "a single word ({word:?}) phonemizes to more than {max_tokens} tokens"
+                    )));
+                }
+                piece = word.to_string();
+            }
+        }
+        if !piece.is_empty() {
+            current = piece;
+        }
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    Ok(chunks)
+}
+
+/// Splits into sentence-like units, preserving punctuation. Avoids splitting
+/// decimal numbers and common abbreviations.
+fn split_sentences(text: &str) -> Vec<String> {
+    const ABBREVIATIONS: &[&str] = &[
+        "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "inc", "ltd", "co", "fig",
+        "no", "vol", "capt", "col", "gen", "lt", "sgt", "rev", "hon", "e.g", "i.e", "u.s", "u.k",
+        "a.m", "p.m",
+    ];
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    let flush = |start: usize, end: usize, out: &mut Vec<String>| {
+        let s: String = chars[start..end].iter().collect();
+        let s = s.trim();
+        if !s.is_empty() {
+            out.push(s.to_string());
+        }
+    };
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\n' {
+            flush(start, i, &mut out);
+            start = i + 1;
+            i += 1;
+            continue;
+        }
+        if !matches!(c, '.' | '!' | '?' | '…') {
+            i += 1;
+            continue;
+        }
+        // Consume a run of terminal punctuation plus trailing closing quotes.
+        let run_start = i;
+        while i < chars.len() && matches!(chars[i], '.' | '!' | '?' | '…') {
+            i += 1;
+        }
+        while i < chars.len() && matches!(chars[i], '"' | '\'' | ')' | ']' | '”' | '’') {
+            i += 1;
+        }
+        let at_end = i >= chars.len();
+        let followed_by_space = at_end || chars[i].is_whitespace();
+        if !followed_by_space {
+            continue;
+        }
+        // Do not split "3.14"; decimal points are between digits.
+        let is_single_period = i == run_start + 1 && chars[run_start] == '.';
+        if is_single_period {
+            let prev_digit = run_start > 0 && chars[run_start - 1].is_ascii_digit();
+            let next_digit = i < chars.len() && chars[i].is_ascii_digit();
+            if prev_digit && next_digit {
+                continue;
+            }
+            // Abbreviation check: look at the word preceding the period.
+            let mut w = run_start;
+            while w > start && (chars[w - 1].is_alphanumeric() || chars[w - 1] == '.') {
+                w -= 1;
+            }
+            let word: String = chars[w..run_start]
+                .iter()
+                .collect::<String>()
+                .to_lowercase();
+            if ABBREVIATIONS.contains(&word.as_str()) || word.chars().count() == 1 {
+                continue;
+            }
+        }
+        flush(start, i, &mut out);
+        start = i;
+    }
+    flush(start, chars.len(), &mut out);
+    out
+}
+
+/// Text -> 24 kHz mono waveform. Long text is split into sentence chunks
+/// (each within `CHUNK_TEXT_TOKENS`) and the audio chunks are concatenated,
+/// mirroring `watcher.py`'s `txtsplit` + per-chunk `inference()` loop.
 pub fn synthesize(
     model: &StyleTts2Model,
     text: &str,
@@ -168,7 +320,26 @@ pub fn synthesize(
     opts: &SynthesizeOptions,
     noise: &mut dyn NoiseProvider,
 ) -> Result<Vec<f32>> {
-    let tokens = styletts2_phonemize::text_to_ids(text)?;
-    let out = forward(model, &tokens, ref_style, opts, noise)?;
-    Ok(out.wav)
+    synthesize_long(model, text, ref_style, opts, noise)
+}
+
+/// Like [`synthesize`], with an explicit maximum tokens per chunk.
+pub fn synthesize_long(
+    model: &StyleTts2Model,
+    text: &str,
+    ref_style: &Tensor,
+    opts: &SynthesizeOptions,
+    noise: &mut dyn NoiseProvider,
+) -> Result<Vec<f32>> {
+    let chunks = split_text_chunks(text, CHUNK_TEXT_TOKENS)?;
+    if chunks.is_empty() {
+        return Err(Error::msg("text is empty"));
+    }
+    let mut wav: Vec<f32> = Vec::new();
+    for chunk in &chunks {
+        let tokens = styletts2_phonemize::text_to_ids(chunk)?;
+        let out = forward(model, &tokens, ref_style, opts, noise)?;
+        wav.extend_from_slice(&out.wav);
+    }
+    Ok(wav)
 }

@@ -159,6 +159,10 @@ cargo test --release -p styletts2 --test parity full_forward_parity -- --nocaptu
   spectral-norm state.
 - Diffusion uses the upstream quirk `for i in range(num_steps - 1)` with the padded Karras schedule
   and ADPM2 sampler (rho=1), `sigma_min=1e-4`, `sigma_max=3.0`, `rho=9.0`, `clamp=False`.
+- Long text is split into sentence chunks (max 500 tokens each; decimals and common
+  abbreviations are not split) and the audio chunks are concatenated, mirroring `watcher.py`'s
+  `txtsplit` + per-chunk `inference()` loop. A single forward pass is limited to 512 tokens by
+  PL-BERT's fixed positional embedding table (the Python reference has the same limit).
 - Noise is deterministic for a given `--seed` (ChaCha12 + Box-Muller); it will not reproduce
   PyTorch's exact random stream, which is why parity tests replay recorded Python noise tensors.
 - Only the **hifigan** decoder is implemented (LibriTTS checkpoint). The LJSpeech checkpoint uses
