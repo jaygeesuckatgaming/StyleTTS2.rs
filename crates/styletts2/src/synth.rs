@@ -139,6 +139,7 @@ pub fn forward(
     let wav = out
         .narrow(0, 0, keep)?
         .to_dtype(DType::F32)?
+        .to_device(&Device::Cpu)?
         .to_vec1::<f32>()?;
 
     Ok(ForwardOutputs {

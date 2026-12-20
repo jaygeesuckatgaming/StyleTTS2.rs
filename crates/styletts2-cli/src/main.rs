@@ -16,8 +16,8 @@ struct Cli {
     #[arg(long, global = true, default_value = "models/styletts2-libritts")]
     model_dir: PathBuf,
 
-    /// Device to run on: cpu
-    #[arg(long, global = true, default_value = "cpu")]
+    /// Device to run on: auto (cuda if available), cpu, cuda, cuda:N, metal
+    #[arg(long, global = true, default_value = "auto")]
     device: String,
 
     #[command(subcommand)]
@@ -40,15 +40,19 @@ enum Cmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// Synthesize speech to a 24 kHz mono WAV file
+    /// Synthesize speech, play it from memory immediately, and optionally save a 24 kHz WAV
     Synth {
         #[arg(long)]
         text: String,
         /// Reference voice wav used to clone the timbre/pitch (librosa-compatible pre-processing)
         #[arg(long)]
-        reference: PathBuf,
+        reference: Option<PathBuf>,
+        /// Optional WAV output path (synthesis itself happens entirely in RAM)
         #[arg(long, short)]
-        out: PathBuf,
+        out: Option<PathBuf>,
+        /// Do not play the synthesized audio through the default output device
+        #[arg(long)]
+        no_play: bool,
         /// Style diffusion steps (watcher.py default: 10)
         #[arg(long, default_value_t = 10)]
         steps: usize,
@@ -64,7 +68,7 @@ enum Cmd {
         /// Random seed for diffusion and decoder noise
         #[arg(long, default_value_t = 42)]
         seed: u64,
-        /// Optional precomputed style JSON (from the `style` subcommand)
+        /// Precomputed style JSON (from the `style` subcommand); alternative to --reference
         #[arg(long)]
         style_file: Option<PathBuf>,
     },
@@ -73,14 +77,57 @@ enum Cmd {
 }
 
 fn device_from_str(s: &str) -> Result<Device> {
+    let new_cuda = |idx: usize| -> Result<Device> {
+        #[cfg(feature = "cuda")]
+        {
+            Device::new_cuda(idx).with_context(|| format!("initializing CUDA device {idx}"))
+        }
+        #[cfg(not(feature = "cuda"))]
+        {
+            let _ = idx;
+            bail!(
+                "this build was compiled without the 'cuda' feature; rebuild with --features cuda"
+            )
+        }
+    };
     match s {
         "cpu" => Ok(Device::Cpu),
-        other => bail!("unsupported device '{other}' (this build only enables CPU; rebuild candle with cuda/metal features to add GPU)"),
+        "cuda" => new_cuda(0),
+        s if s.starts_with("cuda:") => {
+            let idx: usize = s[5..].parse().context("invalid CUDA device index")?;
+            new_cuda(idx)
+        }
+        "metal" => {
+            #[cfg(feature = "metal")]
+            {
+                Device::new_metal(0).context("initializing Metal device 0")
+            }
+            #[cfg(not(feature = "metal"))]
+            {
+                bail!("this build was compiled without the 'metal' feature")
+            }
+        }
+        "auto" => match new_cuda(0) {
+            Ok(dev) => Ok(dev),
+            Err(_) => {
+                eprintln!("CUDA device unavailable, falling back to CPU");
+                Ok(Device::Cpu)
+            }
+        },
+        other => bail!("unsupported device '{other}' (expected auto, cpu, cuda, cuda:N or metal)"),
+    }
+}
+
+fn describe_device(device: &Device) -> String {
+    match device {
+        Device::Cpu => "cpu".to_string(),
+        Device::Cuda(_) => "cuda".to_string(),
+        Device::Metal(_) => "metal".to_string(),
     }
 }
 
 fn style_to_json(t: &candle_core::Tensor) -> Result<String> {
-    let v = t.flatten_all()?.to_vec1::<f32>()?;
+    let v = t.to_device(&Device::Cpu)?.flatten_all()?.to_vec1::<f32>()?;
     Ok(serde_json::to_string(&v)?)
 }
 
@@ -132,6 +179,7 @@ fn main() -> Result<()> {
             text,
             reference,
             out,
+            no_play,
             steps,
             scale,
             alpha,
@@ -139,16 +187,25 @@ fn main() -> Result<()> {
             seed,
             style_file,
         } => {
+            let t_load = std::time::Instant::now();
             let model =
                 styletts2::StyleTts2Model::load(&cli.model_dir.join("model.safetensors"), &device)
                     .with_context(|| format!("loading model from {}", cli.model_dir.display()))?;
+            let load_s = t_load.elapsed().as_secs_f64();
+
+            let t_style = std::time::Instant::now();
             let style = if let Some(path) = style_file {
                 let content = std::fs::read_to_string(&path)
                     .with_context(|| format!("reading style file {}", path.display()))?;
                 style_from_json(&content, &device)?
             } else {
-                styletts2::compute_style(&model, &reference, &device)?
+                let reference = reference.as_ref().context(
+                    "either --reference <voice.wav> or --style-file <style.json> is required",
+                )?;
+                styletts2::compute_style(&model, reference, &device)?
             };
+            let style_s = t_style.elapsed().as_secs_f64();
+
             let opts = styletts2::SynthesizeOptions {
                 diffusion_steps: steps,
                 embedding_scale: scale,
@@ -157,15 +214,48 @@ fn main() -> Result<()> {
                 trim_end: 50,
             };
             let mut noise = styletts2::rng::SeededNoise::new(seed);
+            let t_synth = std::time::Instant::now();
             let wav = styletts2::synthesize(&model, &text, &style, &opts, &mut noise)?;
-            styletts2::audio::write_wav(&out, &wav, styletts2::audio::TARGET_SR)?;
+            let synth_s = t_synth.elapsed().as_secs_f64();
+            let audio_s = wav.len() as f64 / styletts2::audio::TARGET_SR as f64;
             println!(
-                "wrote {} ({} samples, {:.2}s at {} Hz)",
-                out.display(),
-                wav.len(),
-                wav.len() as f64 / styletts2::audio::TARGET_SR as f64,
-                styletts2::audio::TARGET_SR
+                "synthesized {:.2}s of audio at {} Hz in {:.2}s (RTF {:.2}) | load {:.2}s, style {:.2}s | device={}",
+                audio_s,
+                styletts2::audio::TARGET_SR,
+                synth_s,
+                synth_s / audio_s.max(1e-6),
+                load_s,
+                style_s,
+                describe_device(&device)
             );
+
+            if let Some(out_path) = out {
+                let t_write = std::time::Instant::now();
+                styletts2::audio::write_wav(&out_path, &wav, styletts2::audio::TARGET_SR)?;
+                println!(
+                    "wrote {} ({:.2}s write)",
+                    out_path.display(),
+                    t_write.elapsed().as_secs_f64()
+                );
+            }
+
+            if !no_play {
+                // Play straight from the in-memory float samples (no file round-trip).
+                let t_play = std::time::Instant::now();
+                let mut stream_handle = rodio::DeviceSinkBuilder::open_default_sink().context(
+                    "opening default audio output device (use --no-play to disable playback)",
+                )?;
+                stream_handle.log_on_drop(false);
+                let player = rodio::Player::connect_new(stream_handle.mixer());
+                let source = rodio::buffer::SamplesBuffer::new(
+                    std::num::NonZeroU16::new(1).unwrap(),
+                    std::num::NonZeroU32::new(styletts2::audio::TARGET_SR).unwrap(),
+                    wav,
+                );
+                player.append(source);
+                player.sleep_until_end();
+                println!("playback finished ({:.2}s)", t_play.elapsed().as_secs_f64());
+            }
         }
         Cmd::Info => {
             let cfg = styletts2::config::ModelConfig::libritts();

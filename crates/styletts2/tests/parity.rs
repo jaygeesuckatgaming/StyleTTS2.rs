@@ -132,6 +132,92 @@ fn audio_mel_parity() {
     compare("mel", &actual, expected_mel, 1e-3, 1e-4);
 }
 
+#[cfg(feature = "cuda")]
+#[test]
+fn gpu_forward_parity() {
+    let device = match Device::new_cuda(0) {
+        Ok(d) => d,
+        Err(e) => {
+            println!("skipping GPU parity: CUDA unavailable ({e})");
+            return;
+        }
+    };
+    let fx = load_fixture("parity.safetensors");
+    let meta: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixtures_dir().join("parity.json")).unwrap())
+            .unwrap();
+    let model_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/styletts2-libritts/model.safetensors");
+    let model_path = std::fs::canonicalize(&model_path).unwrap_or(model_path);
+    if !model_path.exists() {
+        panic!("model checkpoint not found at {}", model_path.display());
+    }
+    let model = styletts2::StyleTts2Model::load(&model_path, &device).expect("load model on cuda");
+    let tokens: Vec<u32> = meta["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap() as u32)
+        .collect();
+    let ref_s = fx.get("ref_s").unwrap().to_device(&device).unwrap();
+    let rng_calls = meta["rng_calls"].as_array().unwrap();
+    let mut noise_tensors: Vec<Tensor> = Vec::new();
+    noise_tensors.push(fx.get("noise").unwrap().reshape((1, 1, 256)).unwrap());
+    for call in rng_calls {
+        let name = call["tensor"].as_str().unwrap();
+        noise_tensors.push(fx.get(name).unwrap().clone());
+    }
+    let mut noise = styletts2::rng::ScriptedNoise::new(noise_tensors);
+    let opts = styletts2::SynthesizeOptions {
+        diffusion_steps: meta["diffusion_steps"].as_u64().unwrap() as usize,
+        embedding_scale: meta["embedding_scale"].as_f64().unwrap(),
+        alpha: meta["alpha"].as_f64().unwrap(),
+        beta: meta["beta"].as_f64().unwrap(),
+        trim_end: 50,
+    };
+    let out = styletts2::forward(&model, &tokens, &ref_s, &opts, &mut noise).expect("gpu forward");
+    let cpu = &Device::Cpu;
+    compare(
+        "gpu s_pred",
+        &out.s_pred.to_device(cpu).unwrap(),
+        fx.get("s_pred").unwrap(),
+        5e-2,
+        5e-3,
+    );
+    compare(
+        "gpu d",
+        &out.d.to_device(cpu).unwrap(),
+        fx.get("d").unwrap(),
+        5e-2,
+        2e-3,
+    );
+    compare(
+        "gpu F0_pred",
+        &out.f0_pred.to_device(cpu).unwrap(),
+        fx.get("F0_pred").unwrap(),
+        1e-1,
+        5e-3,
+    );
+    compare(
+        "gpu N_pred",
+        &out.n_pred.to_device(cpu).unwrap(),
+        fx.get("N_pred").unwrap(),
+        1e-1,
+        5e-3,
+    );
+    compare(
+        "gpu asr",
+        &out.asr.to_device(cpu).unwrap(),
+        fx.get("asr").unwrap(),
+        5e-2,
+        2e-3,
+    );
+    let exp_wav = fx.get("out_trimmed").unwrap();
+    let got_wav_t = Tensor::from_vec(out.wav.clone(), out.wav.len(), cpu).unwrap();
+    compare("gpu out_trimmed", &got_wav_t, exp_wav, 1.5e-1, 5e-3);
+    println!("GPU parity passed on {:?}", device);
+}
+
 #[test]
 fn full_forward_parity() {
     init_espeak();

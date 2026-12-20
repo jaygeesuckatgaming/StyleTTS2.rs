@@ -292,6 +292,7 @@ impl ProsodyPredictor {
         let probs = nn_ops::sigmoid(&logits)?;
         let last = probs.rank() - 1;
         let dur = probs.sum_keepdim(last)?.squeeze(last)?; // (B, T)
+        let dur = dur.to_device(&candle_core::Device::Cpu)?;
         let rows = dur.to_vec2::<f32>()?;
         let mut out = Vec::with_capacity(rows[0].len());
         // StyleTTS2 inference works on batch size 1

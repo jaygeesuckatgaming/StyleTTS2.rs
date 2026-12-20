@@ -22,13 +22,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y cmake clang libclang-dev libpcaudio-dev
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: cargo check --workspace --all-targets
+      - name: Build (CPU)
+        run: cargo check --workspace --all-targets --no-default-features
         env:
           LIBCLANG_PATH: ${{ runner.os == 'Windows' && 'C:\Program Files\LLVM\bin' || '' }}
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
         env:
           LIBCLANG_PATH: ${{ runner.os == 'Windows' && 'C:\Program Files\LLVM\bin' || '' }}

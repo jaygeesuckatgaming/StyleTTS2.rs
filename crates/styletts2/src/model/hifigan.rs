@@ -419,7 +419,8 @@ impl Generator {
         let total_scale: usize = self.upsample_rates.iter().product();
         // f0_upsamp: (B, 1, 2F) -> nearest x total_scale -> (B, 1, 2F*scale) -> transpose -> (B, L, 1)
         let f0 = f0_curve.unsqueeze(1)?;
-        let f0 = f0.interpolate1d(t * total_scale)?;
+        let f0 = ops::upsample_nearest1d(&f0, total_scale)?;
+        let _ = t;
         let f0 = f0.transpose(1, 2)?.contiguous()?;
         let (har_source, _uv) = self.m_source.forward(&f0, noise)?;
         let har_source = har_source.transpose(1, 2)?.contiguous()?; // (B, 1, L)

@@ -107,9 +107,15 @@ pub fn snake(x: &Tensor, alpha: &Tensor) -> CResult<Tensor> {
 }
 
 /// Nearest-neighbour upsample of a (B, C, T) tensor by an integer factor.
+/// Implemented with expand+reshape because candle's CUDA backend does not
+/// support the native `interpolate1d` op.
 pub fn upsample_nearest1d(x: &Tensor, scale: usize) -> CResult<Tensor> {
-    let t = x.dims()[2];
-    x.interpolate1d(t * scale)
+    if scale == 1 {
+        return Ok(x.clone());
+    }
+    let (b, c, t) = x.dims3()?;
+    let y = x.unsqueeze(3)?.expand((b, c, t, scale))?.contiguous()?;
+    y.reshape((b, c, t * scale))
 }
 
 /// Linear interpolation along the last dimension matching

@@ -11,6 +11,12 @@ This repository is independent of Audio Mixer PRO and is intended to be reusable
 - **Working, parity-tested inference** for the `yl4579/StyleTTS2-LibriTTS` multispeaker checkpoint
   (`Models/LibriTTS/epochs_2nd_00020.pth`, **hifigan** decoder) with a reference-voice style vector —
   the same pipeline used by `styletts2importable.py` / `watcher.py`.
+- **CUDA acceleration** (candle `cuda` feature) enabled by default in the CLI: on an RTX 3080,
+  synthesizing 3.8 s of speech takes ~0.6 s (RTF ~0.15) vs ~7 s on CPU; GPU output matches CPU
+  with max sample diff ~6e-4. `--device auto|cpu|cuda|cuda:N|metal` selects the backend.
+- **In-memory playback**: `synth` produces `Vec<f32>` in RAM and plays it immediately through the
+  default audio output (rodio) — no file round-trip. `--out` is optional, `--no-play` disables
+  playback for scripting.
 - **Text front-end** mirrors `phonemizer.backend.EspeakBackend(language='en-us',
   preserve_punctuation=True, with_stress=True)` + NLTK `word_tokenize` + `text_utils.py` symbol table.
 - **Reference-voice pre-processing**: WAV load → resample to 24 kHz → `librosa.effects.trim(top_db=30)`
@@ -65,11 +71,25 @@ python tools/convert_weights.py `
 The LibriTTS checkpoint contains its own fine-tuned PL-BERT weights (`net['bert']`); the converter
 uses those by default. Pass `--plbert <step_1000000.t7>` only to force the standalone PL-BERT weights.
 
-### 2. Build
+### 2. Build (with CUDA)
+
+Requirements: CUDA Toolkit (`nvcc`), an NVIDIA GPU, plus the MSVC C++ toolchain and LLVM above.
+`nvcc` refuses unsupported Visual Studio versions (CUDA 12.x supports VS 2017–2022; VS 18 needs
+VS 2022 or `NVCC_PREPEND_FLAGS=-allow-unsupported-compiler`). On Windows the helper script picks a
+VS 2022 installation and sets its environment before building:
 
 ```powershell
+# optional: keep build artifacts off a full C: drive
+$env:CARGO_TARGET_DIR = "D:\cargo-target\amp_voicechanger_cloner"
 $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
-cargo build --release -p styletts2-cli
+scripts\build_windows_cuda.bat
+```
+
+Or manually from a "x64 Native Tools Command Prompt for VS 2022":
+
+```powershell
+cargo build --release -p styletts2-cli          # cuda feature is on by default
+cargo build --release -p styletts2-cli --no-default-features   # CPU-only build
 ```
 
 ### 3. Run
@@ -81,14 +101,21 @@ styletts2-rs phonemize "Hello, world! This is a test."
 # Compute and save a reference-voice style vector (reusable with --style-file)
 styletts2-rs style --reference voices\my_voice.wav --out voices\my_voice.style.json
 
-# Synthesize speech (defaults match watcher.py settings: steps 10, scale 1.0, alpha 0.05, beta 0.7)
+# Synthesize and play immediately (GPU auto-detected; defaults match watcher.py:
+# steps 10, scale 1.0, alpha 0.05, beta 0.7). Optional --out saves a WAV too.
 styletts2-rs synth --text "Hello, world! This is a test." `
   --reference voices\my_voice.wav --style-file voices\my_voice.style.json `
-  --out out.wav --seed 42
+  --seed 42 --out out.wav
+
+# Headless / scripted use (no audio device needed)
+styletts2-rs synth --text "Hello." --reference voices\my_voice.wav --no-play --out out.wav
+styletts2-rs --device cpu synth ...        # force CPU
+styletts2-rs --device cuda:0 synth ...     # explicit GPU
 ```
 
 `--text` is synthesized as a single utterance (like one `inference()` call in
-`styletts2importable.py`). Output is 24 kHz mono PCM16 WAV.
+`styletts2importable.py`). Output is 24 kHz mono PCM16 WAV. Timing is printed as
+`load / style / synth / RTF`.
 
 ## Library API
 
@@ -136,14 +163,18 @@ cargo test --release -p styletts2 --test parity full_forward_parity -- --nocaptu
   PyTorch's exact random stream, which is why parity tests replay recorded Python noise tensors.
 - Only the **hifigan** decoder is implemented (LibriTTS checkpoint). The LJSpeech checkpoint uses
   `istftnet` and is not covered yet.
-- CPU inference is currently enabled; candle CUDA/Metal can be enabled in a later build step.
+- CUDA inference is implemented and verified (`gpu_forward_parity` test, needs `--features cuda`
+  and an NVIDIA GPU). Metal is wired behind the `metal` feature but untested.
+- Candle's CUDA backend lacks `interpolate1d`; nearest upsampling is implemented with
+  expand+reshape, and linear interpolation with `index_select`.
 
 ## Roadmap (next steps)
 
 - HTTP server subcommand compatible with `watcher.py` (`POST /tts {"chatmessage": ...}`, `GET/POST
   /settings`, sentence splitting via `txtsplit`-like logic, optional WAV push/share copy).
-- Real-time voice changer: microphone input from the mixer → StyleTTS 2 / voice conversion pipeline.
-- GPU (CUDA/Metal) builds, `istftnet` decoder (LJSpeech), multilingual PL-BERT.
+- Real-time voice changer: microphone input from the mixer → speech-to-text (Whisper /
+  faster-whisper via CTranslate2, e.g. the `ctranslate2` crate) → StyleTTS 2 voice output.
+- `istftnet` decoder (LJSpeech), multilingual PL-BERT, faster model loading.
 
 ## License
 

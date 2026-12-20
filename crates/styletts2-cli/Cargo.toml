@@ -9,6 +9,11 @@ repository.workspace = true
 name = "styletts2-rs"
 path = "src/main.rs"
 
+[features]
+default = ["cuda"]
+cuda = ["styletts2/cuda"]
+metal = ["styletts2/metal"]
+
 [dependencies]
 styletts2 = { path = "../styletts2" }
 styletts2-phonemize = { path = "../styletts2-phonemize" }
@@ -17,3 +22,4 @@ serde_json.workspace = true
 hound.workspace = true
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+rodio = "0.23"
