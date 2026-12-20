@@ -4,6 +4,7 @@ members = [
     "crates/styletts2",
     "crates/styletts2-phonemize",
     "crates/styletts2-cli",
+    "crates/whisper-local",
 ]
 
 [workspace.package]

@@ -11,12 +11,13 @@ path = "src/main.rs"
 
 [features]
 default = ["cuda"]
-cuda = ["styletts2/cuda"]
-metal = ["styletts2/metal"]
+cuda = ["styletts2/cuda", "whisper-local/cuda"]
+metal = ["styletts2/metal", "whisper-local/metal"]
 
 [dependencies]
 styletts2 = { path = "../styletts2" }
 styletts2-phonemize = { path = "../styletts2-phonemize" }
+whisper-local = { path = "../whisper-local" }
 candle-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -26,3 +27,4 @@ clap = { version = "4", features = ["derive"] }
 rodio = "0.23"
 tiny_http = "0.12"
 ureq = "2"
+cpal = "0.18.2"

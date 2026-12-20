@@ -1,6 +1,7 @@
 //! `styletts2-rs` command line interface.
 
 mod serve;
+mod voice;
 
 use anyhow::{bail, Context, Result};
 use candle_core::Device;
@@ -82,6 +83,64 @@ enum Cmd {
         /// Directory for server_output.wav (default: ./tts_output)
         #[arg(long)]
         output_dir: Option<PathBuf>,
+    },
+    /// Live voice changer: microphone -> Whisper transcription -> StyleTTS2 voice output
+    Voice {
+        #[arg(long)]
+        reference: Option<PathBuf>,
+        #[arg(long)]
+        style_file: Option<PathBuf>,
+        /// Whisper checkpoint directory (config.json, tokenizer.json, model.safetensors)
+        #[arg(long, default_value = "models/whisper-base.en")]
+        whisper_dir: PathBuf,
+        /// Language for multilingual Whisper models (ignored for *.en models)
+        #[arg(long)]
+        language: Option<String>,
+        /// Microphone device name substring (default: system default input)
+        #[arg(long)]
+        input_device: Option<String>,
+        /// Output device name substring for playback (default: system default output)
+        #[arg(long)]
+        output_device: Option<String>,
+        /// List audio input/output devices and exit
+        #[arg(long)]
+        list_devices: bool,
+        /// Energy VAD threshold in dBFS
+        #[arg(long, default_value_t = -45.0)]
+        vad_db: f32,
+        /// Silence duration (ms) that ends an utterance
+        #[arg(long, default_value_t = 800)]
+        silence_ms: u64,
+        /// Minimum speech duration (ms) to accept an utterance
+        #[arg(long, default_value_t = 250)]
+        min_speech_ms: u64,
+        /// Maximum utterance duration (s) before forced processing
+        #[arg(long, default_value_t = 20.0)]
+        max_utterance_s: f32,
+        /// Style diffusion steps
+        #[arg(long, default_value_t = 10)]
+        steps: usize,
+        /// Classifier-free guidance scale
+        #[arg(long, default_value_t = 1.0)]
+        scale: f64,
+        #[arg(long, default_value_t = 0.05)]
+        alpha: f64,
+        #[arg(long, default_value_t = 0.7)]
+        beta: f64,
+        #[arg(long, default_value_t = 42)]
+        seed: u64,
+        /// Save every utterance wav + transcript into this directory
+        #[arg(long)]
+        save_dir: Option<PathBuf>,
+        /// Stop after processing one utterance
+        #[arg(long)]
+        once: bool,
+        /// Test mode: process this WAV file through the STT -> TTS -> playback pipeline instead of the microphone
+        #[arg(long)]
+        test_wav: Option<PathBuf>,
+        /// Do not play the synthesized audio
+        #[arg(long)]
+        no_play: bool,
     },
     /// Print checkpoint / configuration information
     Info,
@@ -273,6 +332,57 @@ fn main() -> Result<()> {
             output_dir,
         } => {
             serve::run(&cli.model_dir, &device, &settings, output_dir)?;
+        }
+        Cmd::Voice {
+            reference,
+            style_file,
+            whisper_dir,
+            language,
+            input_device,
+            output_device,
+            list_devices,
+            vad_db,
+            silence_ms,
+            min_speech_ms,
+            max_utterance_s,
+            steps,
+            scale,
+            alpha,
+            beta,
+            seed,
+            save_dir,
+            once,
+            test_wav,
+            no_play,
+        } => {
+            let args = voice::VoiceArgs {
+                model_dir: cli.model_dir.clone(),
+                device,
+                reference,
+                style_file,
+                whisper_dir,
+                language,
+                input_device,
+                output_device,
+                list_devices,
+                vad_db,
+                silence_ms,
+                min_speech_ms,
+                max_utterance_s,
+                opts: styletts2::SynthesizeOptions {
+                    diffusion_steps: steps,
+                    embedding_scale: scale,
+                    alpha,
+                    beta,
+                    trim_end: 50,
+                },
+                seed,
+                save_dir,
+                once,
+                test_wav,
+                no_play,
+            };
+            voice::run(args)?;
         }
         Cmd::Info => {
             let cfg = styletts2::config::ModelConfig::libritts();

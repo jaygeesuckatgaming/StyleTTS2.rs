@@ -17,6 +17,10 @@ This repository is independent of Audio Mixer PRO and is intended to be reusable
 - **In-memory playback**: `synth` produces `Vec<f32>` in RAM and plays it immediately through the
   default audio output (rodio) — no file round-trip. `--out` is optional, `--no-play` disables
   playback for scripting.
+- **Live voice loop** (`voice` subcommand): microphone (cpal) → 20 ms frame energy VAD →
+  16 kHz resample → **Whisper** (candle `candle-transformers`, same GPU backend; `crates/whisper-local`)
+  → StyleTTS 2 → playback. Model and reference style are loaded once; half-duplex (mic is drained
+  while transcribing/speaking). On the RTX 3080: ~0.16 s STT + ~0.45 s TTS for a 2.8 s utterance.
 - **Text front-end** mirrors `phonemizer.backend.EspeakBackend(language='en-us',
   preserve_punctuation=True, with_stress=True)` + NLTK `word_tokenize` + `text_utils.py` symbol table.
 - **Reference-voice pre-processing**: WAV load → resample to 24 kHz → `librosa.effects.trim(top_db=30)`
@@ -142,6 +146,32 @@ styletts2-rs serve --settings D:\cargo-target\serve_test\settings.ini --output-d
   reference style if `reference_voice` changed.
 - Request logging and per-request timing/RTF are printed to stdout; CORS is enabled.
 
+### 5. `voice` — microphone → Whisper → StyleTTS 2 loop
+
+Whisper model files: place a Hugging Face `openai/whisper-*` checkpoint (`config.json`,
+`tokenizer.json`, `model.safetensors`) in `models/whisper-base.en` (or pass `--whisper-dir`).
+The repo's `whisper-local` crate uses candle's Whisper implementation (same CUDA backend as
+StyleTTS 2); note that the `ctranslate2` crate on crates.io only wraps the generic text translator
+API and does not expose Whisper, so candle was chosen for a pure-Rust GPU path.
+
+```powershell
+# list audio input/output devices (cpal names)
+styletts2-rs voice --list-devices
+
+# live loop: capture the mixer microphone, transcribe, speak with the cloned voice
+styletts2-rs voice --input-device "Audio Mixer Cable 01" `
+  --reference "C:\Users\jayge\Documents\AI\Gem-System-v2\tts\reference_voices\earn_lucky_pitch_minus_one_samplerate_44000_10sec.wav" `
+  --save-dir voice_logs
+
+# test the whole chain on a wav file instead of the mic
+styletts2-rs voice --test-wav some_speech.wav --no-play --reference voice.wav
+```
+
+Options: `--vad-db -45` (energy threshold dBFS), `--silence-ms 800` (end-of-utterance silence),
+`--min-speech-ms 250`, `--max-utterance-s 20`, `--output-device <name-substring>`, `--language en`
+(for multilingual Whisper models), `--once` (stop after one utterance), plus the same synthesis
+options as `synth` (`--steps`, `--scale`, `--alpha`, `--beta`, `--seed`).
+
 ## Library API
 
 ```rust
@@ -201,8 +231,8 @@ cargo test --release -p styletts2 --test parity full_forward_parity -- --nocaptu
 
 - HTTP server subcommand compatible with `watcher.py` (`POST /tts {"chatmessage": ...}`, `GET/POST
   /settings`, sentence splitting via `txtsplit`-like logic, optional WAV push/share copy).
-- Real-time voice changer: microphone input from the mixer → speech-to-text (Whisper /
-  faster-whisper via CTranslate2, e.g. the `ctranslate2` crate) → StyleTTS 2 voice output.
+- Voice loop improvements: barge-in / full-duplex handling, streaming partial transcripts, better
+  VAD (e.g. Silero), `small.en`/multilingual Whisper model option, optional phrase-level control.
 - `istftnet` decoder (LJSpeech), multilingual PL-BERT, faster model loading.
 
 ## License
