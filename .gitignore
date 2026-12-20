@@ -1,0 +1,30 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# Downloaded / converted model weights and reference data
+/models/
+/refs/
+/voices/
+*.pth
+*.t7
+*.onnx
+*.safetensors
+*.wav
+*.mp3
+*.flac
+# small test fixtures are part of the repo
+!crates/styletts2/tests/fixtures/*.safetensors
+!crates/styletts2/tests/fixtures/*.wav
+
+# Python reference tooling
+/tools/.venv/
+__pycache__/
+*.pyc
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,19 @@
+[package]
+name = "styletts2-phonemize"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+espeak-rs = { version = "0.2", default-features = false }
+thiserror.workspace = true
+regex = "1"
+serde = { workspace = true, optional = true }
+
+[features]
+default = []
+serde = ["dep:serde"]
+
+[dev-dependencies]
+serde_json.workspace = true
