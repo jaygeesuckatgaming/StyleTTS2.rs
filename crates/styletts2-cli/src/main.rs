@@ -1,5 +1,7 @@
 //! `styletts2-rs` command line interface.
 
+mod serve;
+
 use anyhow::{bail, Context, Result};
 use candle_core::Device;
 use clap::{Parser, Subcommand};
@@ -71,6 +73,15 @@ enum Cmd {
         /// Precomputed style JSON (from the `style` subcommand); alternative to --reference
         #[arg(long)]
         style_file: Option<PathBuf>,
+    },
+    /// Run the watcher.py-compatible HTTP server (/tts, /settings)
+    Serve {
+        /// Path to settings.ini (same schema as watcher.py)
+        #[arg(long, default_value = "settings.ini")]
+        settings: PathBuf,
+        /// Directory for server_output.wav (default: ./tts_output)
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
     },
     /// Print checkpoint / configuration information
     Info,
@@ -256,6 +267,12 @@ fn main() -> Result<()> {
                 player.sleep_until_end();
                 println!("playback finished ({:.2}s)", t_play.elapsed().as_secs_f64());
             }
+        }
+        Cmd::Serve {
+            settings,
+            output_dir,
+        } => {
+            serve::run(&cli.model_dir, &device, &settings, output_dir)?;
         }
         Cmd::Info => {
             let cfg = styletts2::config::ModelConfig::libritts();

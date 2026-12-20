@@ -113,9 +113,34 @@ styletts2-rs --device cpu synth ...        # force CPU
 styletts2-rs --device cuda:0 synth ...     # explicit GPU
 ```
 
-`--text` is synthesized as a single utterance (like one `inference()` call in
-`styletts2importable.py`). Output is 24 kHz mono PCM16 WAV. Timing is printed as
-`load / style / synth / RTF`.
+`--text` is synthesized as a single utterance (long text is automatically split into sentence
+chunks of at most 500 tokens and concatenated). Output is 24 kHz mono PCM16 WAV. Timing is printed
+as `load / style / synth / RTF`.
+
+### 4. `serve` — watcher.py-compatible HTTP server
+
+Drop-in replacement for `Gem-System-v2/tts/StyleTTS2/watcher.py` (same `settings.ini` schema):
+
+```powershell
+# Run from the folder containing settings.ini (e.g. ...\Gem-System-v2\tts\StyleTTS2)
+styletts2-rs --model-dir C:\Users\jayge\Documents\AI\amp_voicechanger_cloner\models\styletts2-libritts `
+  serve --settings settings.ini --output-dir ..\..\tts_output
+
+# from the repo root with a test settings file
+styletts2-rs serve --settings D:\cargo-target\serve_test\settings.ini --output-dir D:\cargo-target\serve_test\tts_output
+```
+
+- Loads the model and computes the reference-voice style **once** at startup; each request only
+  synthesizes (no model reload).
+- `POST`/`PUT /tts` with `{"chatmessage": "...", "no_save": false}` → returns `audio/wav`, writes
+  `server_output.wav` into `--output-dir`, then if `!no_save`: copies to `copy_to` when
+  `copy_enabled`, otherwise HTTP-POSTs the WAV bytes to `push_url` (`Content-Type:
+  application/octet-stream`, 5 s timeout) — same mutually-exclusive logic as `watcher.py`.
+- `GET /settings` returns the current TTS settings JSON; `POST /settings` updates any subset
+  (`diffusion_steps`, `embedding_scale`, `alpha`, `beta`, `sample_rate`, `seed`, `reference_voice`,
+  `copy_to`, `copy_enabled`, `push_url`), persists them to `settings.ini`, and recomputes the
+  reference style if `reference_voice` changed.
+- Request logging and per-request timing/RTF are printed to stdout; CORS is enabled.
 
 ## Library API
 

@@ -261,6 +261,32 @@ pub fn reference_mel(path: &Path) -> Result<(Vec<f32>, usize)> {
     Ok(log_mel_spectrogram(&trimmed))
 }
 
+/// Encodes mono f32 audio as a 16-bit PCM WAV byte buffer in memory.
+pub fn encode_wav(samples: &[f32], sample_rate: u32) -> Result<Vec<u8>> {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut bytes = Vec::new();
+    {
+        let cursor = std::io::Cursor::new(&mut bytes);
+        let mut writer = hound::WavWriter::new(cursor, spec)
+            .map_err(|e| Error::msg(format!("wav encode: {e}")))?;
+        for &s in samples {
+            let v = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+            writer
+                .write_sample(v)
+                .map_err(|e| Error::msg(format!("wav encode: {e}")))?;
+        }
+        writer
+            .finalize()
+            .map_err(|e| Error::msg(format!("wav finalize: {e}")))?;
+    }
+    Ok(bytes)
+}
+
 /// Writes mono f32 audio as 16-bit PCM WAV.
 pub fn write_wav(path: &Path, samples: &[f32], sample_rate: u32) -> Result<()> {
     let spec = hound::WavSpec {
