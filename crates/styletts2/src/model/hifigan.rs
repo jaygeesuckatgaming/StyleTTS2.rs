@@ -432,8 +432,8 @@ impl Generator {
             x = self.ups[i].forward(&x)?;
             x = (&x + &x_source)?;
             let mut xs: Option<Tensor> = None;
-            for j in 0..self.num_kernels {
-                let r = self.resblocks[i][j].forward(&x, s)?;
+            for block in &self.resblocks[i] {
+                let r = block.forward(&x, s)?;
                 xs = Some(match xs {
                     None => r,
                     Some(acc) => (&acc + &r)?,

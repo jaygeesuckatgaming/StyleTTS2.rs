@@ -22,20 +22,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake clang libclang-dev
-          LIBCLANG_DIR="$(dirname "$(find /usr/lib -name 'libclang.so' -o -name 'libclang-*.so.*' | head -n 1)")"
+          LIBCLANG_DIR="$(dirname "$(find /usr/lib -name 'libclang.so*' -print -quit)")"
+          test -n "$LIBCLANG_DIR"
           echo "LIBCLANG_PATH=$LIBCLANG_DIR" >> "$GITHUB_ENV"
-      - name: Use Visual Studio 2022 generator on Windows
+          echo "Using LIBCLANG_PATH=$LIBCLANG_DIR"
+      - name: Configure Windows toolchain
         if: runner.os == 'Windows'
-        run: echo "CMAKE_GENERATOR=Visual Studio 17 2022" >> "$env:GITHUB_ENV"
+        run: |
+          echo "CMAKE_GENERATOR=Visual Studio 17 2022" >> "$env:GITHUB_ENV"
+          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> "$env:GITHUB_ENV"
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
       - name: Build (CPU)
         run: cargo check --workspace --all-targets --no-default-features
-        env:
-          LIBCLANG_PATH: ${{ runner.os == 'Windows' && 'C:\Program Files\LLVM\bin' || '' }}
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
-        env:
-          LIBCLANG_PATH: ${{ runner.os == 'Windows' && 'C:\Program Files\LLVM\bin' || '' }}
