@@ -63,7 +63,7 @@ Rust (stable, MSVC toolchain on Windows) plus, for building eSpeak NG through `e
 
 ## Prebuilt release
 
-Windows x64 binary (GPU via CUDA with CPU fallback, eSpeak NG data bundled):
+Windows x64 binary (GPU via CUDA with CPU fallback, eSpeak NG data bundled, streaming `voice` mode included):
 
 - https://github.com/jaygeesuckatgaming/StyleTTS2.rs/releases/latest/download/styletts2-rs.exe
 
