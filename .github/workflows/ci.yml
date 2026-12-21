@@ -21,7 +21,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake clang libclang-dev
+          sudo apt-get install -y cmake clang libclang-dev libasound2-dev
           LIBCLANG_DIR="$(dirname "$(find /usr/lib -name 'libclang.so*' -print -quit)")"
           test -n "$LIBCLANG_DIR"
           echo "LIBCLANG_PATH=$LIBCLANG_DIR" >> "$GITHUB_ENV"
