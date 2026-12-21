@@ -282,22 +282,28 @@ fn read_tensor_from_zip(
     let tensor = match info.dtype {
         DType::F32 => {
             let values: Vec<f32> = buf
-                .chunks_exact(4)
-                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_le_bytes(*c))
                 .collect();
             Tensor::from_vec(values, shape.clone(), &device)?
         }
         DType::F64 => {
             let values: Vec<f64> = buf
-                .chunks_exact(8)
-                .map(|c| f64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|c| f64::from_le_bytes(*c))
                 .collect();
             Tensor::from_vec(values, shape.clone(), &device)?
         }
         DType::I64 => {
             let values: Vec<i64> = buf
-                .chunks_exact(8)
-                .map(|c| i64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|c| i64::from_le_bytes(*c))
                 .collect();
             Tensor::from_vec(values, shape.clone(), &device)?
         }
@@ -349,7 +355,7 @@ fn fold_norms(tensors: &HashMap<String, Tensor>) -> Result<HashMap<String, Tenso
             let v_flat = v.flatten_from(1)?;
             let norm = v_flat.sqr()?.sum_keepdim(1)?.sqrt()?;
             let mut shape = vec![d0];
-            shape.extend(std::iter::repeat(1).take(v.rank() - 1));
+            shape.resize(v.rank(), 1);
             let norm = norm.reshape(shape)?;
             let w = g.broadcast_mul(v)?.broadcast_div(&norm)?;
             out.insert(format!("{base}.weight"), w.contiguous()?);

@@ -126,7 +126,7 @@ impl Settings {
         let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
         let mut section = String::new();
         for (key, value) in self.tts_pairs() {
-            set_ini_line(&mut lines, "TTS", &key, &value, &mut section);
+            set_ini_line(&mut lines, "TTS", key, &value, &mut section);
         }
         text = lines.join("\n");
         if !text.ends_with('\n') {
@@ -363,7 +363,7 @@ fn handle_tts(state: &mut ServerState, request: tiny_http::Request, body: &[u8])
     println!("\n--- New TTS Request Received ---");
     println!(
         "Synthesizing: '{}...'",
-        &text.chars().take(100).collect::<String>()
+        text.chars().take(100).collect::<String>()
     );
 
     let opts = styletts2::SynthesizeOptions {

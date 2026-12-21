@@ -341,7 +341,7 @@ impl Generator {
                     out_c,
                     1,
                     stride_f0 * 2,
-                    (stride_f0 + 1) / 2,
+                    stride_f0.div_ceil(2),
                     stride_f0,
                 )?);
                 noise_res.push(AdaINResBlock1::load(
@@ -458,6 +458,7 @@ pub struct HifiGanDecoder {
 }
 
 impl HifiGanDecoder {
+    #[allow(clippy::too_many_arguments)]
     pub fn load(
         vb: VarBuilder,
         hidden_dim: usize,

@@ -136,7 +136,7 @@ where
         }
     };
     let stream = device.build_input_stream(
-        config.clone(),
+        *config,
         move |data: &[T], _: &_| {
             let ch = channels.max(1);
             let mut mono = Vec::with_capacity(data.len() / ch);
@@ -375,10 +375,8 @@ pub fn run(args: VoiceArgs) -> Result<()> {
     let sr = sample_rate;
     let frame_len = ((sr as u64 * frame_ms / 1000).max(1)) as usize;
     let pre_roll_frames = 15usize; // 300 ms pre-roll
-    let silence_limit_frames =
-        ((pipeline.args.silence_ms + frame_ms - 1) / frame_ms).max(1) as usize;
-    let min_speech_frames =
-        ((pipeline.args.min_speech_ms + frame_ms - 1) / frame_ms).max(1) as usize;
+    let silence_limit_frames = pipeline.args.silence_ms.div_ceil(frame_ms).max(1) as usize;
+    let min_speech_frames = pipeline.args.min_speech_ms.div_ceil(frame_ms).max(1) as usize;
     let max_frames =
         ((pipeline.args.max_utterance_s * 1000.0 / frame_ms as f32).ceil()).max(1.0) as usize;
 

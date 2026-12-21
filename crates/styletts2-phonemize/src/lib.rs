@@ -279,7 +279,7 @@ pub fn restore_punctuation(mut text: Vec<String>, mut marks: Vec<Mark>) -> Strin
         } else if text.is_empty() {
             let joined: String = marks
                 .iter()
-                .map(|m| m.mark.replace(' ', " "))
+                .map(|m| m.mark.as_str())
                 .collect::<Vec<_>>()
                 .join("");
             punctuated.push(joined);
@@ -288,7 +288,7 @@ pub fn restore_punctuation(mut text: Vec<String>, mut marks: Vec<Mark>) -> Strin
             let current = marks[0].clone();
             if current.index_eq(pos) {
                 marks.remove(0);
-                let mark = current.mark.replace(' ', " ");
+                let mark = current.mark.clone();
                 if text[0].ends_with(' ') {
                     let n = text[0].len() - 1;
                     text[0].truncate(n);

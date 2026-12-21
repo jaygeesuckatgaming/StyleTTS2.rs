@@ -110,9 +110,7 @@ pub fn trim_silence(y: &[f32], top_db: f32, frame_length: usize, hop_length: usi
         let mut acc = 0.0f64;
         for i in 0..frame_length {
             let idx = start + i;
-            let v = if idx < pad {
-                0.0
-            } else if idx >= pad + y.len() {
+            let v = if idx < pad || idx >= pad + y.len() {
                 0.0
             } else {
                 y[idx - pad] as f64

@@ -46,6 +46,7 @@ pub fn conv2d(
 }
 
 /// ConvTranspose1d with optional bias.
+#[allow(clippy::too_many_arguments)]
 pub fn conv_transpose1d(
     x: &Tensor,
     w: &Tensor,
@@ -156,7 +157,7 @@ pub fn linear_interpolate1d(x: &Tensor, out_len: usize, scale: f64) -> CResult<T
     let w = Tensor::from_vec(weights, (1, 1, out_len), device)?;
     let one_minus = (1.0 - &w)?;
     let out = (low.broadcast_mul(&one_minus)? + high.broadcast_mul(&w)?)?;
-    Ok(out.reshape((b, c, out_len))?)
+    out.reshape((b, c, out_len))
 }
 
 /// Concatenate tensors along dim 1 (channels).
