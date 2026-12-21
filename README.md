@@ -104,6 +104,18 @@ works).
 
 ### 1. Convert the PyTorch checkpoint
 
+**End users do not need this step or Python.** The prebuilt `styletts2-rs.exe` can download and
+convert the model itself:
+
+```powershell
+styletts2-rs fetch-models --whisper-dir models\whisper-base.en
+```
+
+The mixer's **Install Models** button does the same thing. `fetch-models` downloads the `.pth`
+checkpoint from Hugging Face and converts it to `model.safetensors` in Rust (folding
+weight/spectral norms), then deletes the raw `.pth`. Only use `tools/convert_weights.py` below
+when building from source with an existing local checkpoint and no `fetch-models` run.
+
 Model weights are **not** committed to git. With a Python environment that has `torch` and
 `safetensors` (the reference `styletts2` env works):
 
