@@ -1,4 +1,4 @@
-StyleTTS2-rs (amp_voicechanger_cloner) - third-party notices
+StyleTTS2.rs - third-party notices
 ===========================================================
 
 This repository is licensed under GPL-3.0-or-later (see LICENSE).

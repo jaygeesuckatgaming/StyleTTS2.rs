@@ -1,4 +1,4 @@
-# amp_voicechanger_cloner
+# StyleTTS2.rs
 
 Standalone Rust workspace for **[StyleTTS 2](https://github.com/yl4579/StyleTTS2) inference** with an
 [eSpeak NG](https://github.com/espeak-ng/espeak-ng) front-end. No Python is required at runtime.
@@ -59,13 +59,13 @@ Rust (stable, MSVC toolchain on Windows) plus, for building eSpeak NG through `e
   overrides the bundled copy.
 
 > If the system drive is low on space, point `CARGO_TARGET_DIR` to another drive before building,
-> e.g. `CARGO_TARGET_DIR=D:\cargo-target\amp_voicechanger_cloner`.
+> e.g. `CARGO_TARGET_DIR=D:\cargo-target\StyleTTS2.rs`.
 
 ## Prebuilt release
 
 Windows x64 binary (GPU via CUDA with CPU fallback, eSpeak NG data bundled):
 
-- https://github.com/jaygeesuckatgaming/amp_voicechanger_cloner/releases/latest/download/styletts2-rs.exe
+- https://github.com/jaygeesuckatgaming/StyleTTS2.rs/releases/latest/download/styletts2-rs.exe
 
 Models are optional and downloaded on demand only: Whisper base.en + StyleTTS2 LibriTTS
 (`fetch-models`, about 1.1 GB from Hugging Face). The runtime never accesses the network
@@ -96,7 +96,7 @@ VS 2022 installation and sets its environment before building:
 
 ```powershell
 # optional: keep build artifacts off a full C: drive
-$env:CARGO_TARGET_DIR = "D:\cargo-target\amp_voicechanger_cloner"
+$env:CARGO_TARGET_DIR = "D:\cargo-target\StyleTTS2.rs"
 $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
 scripts\build_windows_cuda.bat
 ```
