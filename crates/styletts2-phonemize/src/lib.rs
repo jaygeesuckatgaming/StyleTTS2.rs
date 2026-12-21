@@ -35,9 +35,70 @@ pub fn set_espeak_data_dir(dir: &std::path::Path) {
     }
 }
 
+/// eSpeak NG 1.52 data files bundled into this crate so the binary is
+/// self-contained and users never need to install eSpeak NG separately.
+static BUNDLED_ESPEAK_DATA: include_dir::Dir<'static> =
+    include_dir::include_dir!("$CARGO_MANIFEST_DIR/assets/espeak-ng-data");
+const BUNDLED_DATA_VERSION: &str = "espeak-ng-1.52-bundled-1";
+
+fn extract_bundled_data(dir: &include_dir::Dir<'_>, out: &std::path::Path) -> std::io::Result<()> {
+    for entry in dir.entries() {
+        let path = out.join(entry.path());
+        match entry {
+            include_dir::DirEntry::Dir(sub) => {
+                std::fs::create_dir_all(&path)?;
+                extract_bundled_data(sub, out)?;
+            }
+            include_dir::DirEntry::File(file) => {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(&path, file.contents())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Extracts the bundled `espeak-ng-data` into a writable per-user cache folder
+/// on first use and returns the folder that contains `espeak-ng-data/`.
+fn ensure_bundled_data() -> Option<std::path::PathBuf> {
+    let mut roots: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        roots.push(std::path::PathBuf::from(local).join("Audio Mixer PRO"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            roots.push(dir.to_path_buf());
+        }
+    }
+    roots.push(std::env::temp_dir().join("amp_voicechanger"));
+    for root in roots {
+        let data_dir = root.join("espeak-ng-data");
+        let marker = root.join(".espeak-ng-data-version");
+        let up_to_date = std::fs::read_to_string(&marker)
+            .map(|v| v.trim() == BUNDLED_DATA_VERSION)
+            .unwrap_or(false)
+            && data_dir.join("en_dict").exists();
+        if up_to_date {
+            return Some(root);
+        }
+        let _ = std::fs::remove_dir_all(&data_dir);
+        if std::fs::create_dir_all(&data_dir).is_err() {
+            continue;
+        }
+        if extract_bundled_data(&BUNDLED_ESPEAK_DATA, &data_dir).is_ok()
+            && std::fs::write(&marker, BUNDLED_DATA_VERSION).is_ok()
+        {
+            return Some(root);
+        }
+    }
+    None
+}
+
 /// Finds `espeak-ng-data` if the data directory env var is not already set.
-/// Search order: next to the executable, current directory, then the default
-/// Windows installer location.
+/// Search order: next to the executable, current directory, the bundled
+/// eSpeak NG 1.52 data (extracted on first use), then an installed eSpeak NG.
 pub fn auto_detect_data_dir() {
     if std::env::var_os("PIPER_ESPEAKNG_DATA_DIRECTORY").is_some() {
         return;
@@ -51,11 +112,20 @@ pub fn auto_detect_data_dir() {
     if let Ok(cwd) = std::env::current_dir() {
         candidates.push(cwd);
     }
-    candidates.push(std::path::PathBuf::from(r"C:\Program Files\eSpeak NG"));
-    candidates.push(std::path::PathBuf::from(
-        r"C:\Program Files (x86)\eSpeak NG",
-    ));
     for cand in candidates {
+        if cand.join("espeak-ng-data").join("en_dict").exists() {
+            std::env::set_var("PIPER_ESPEAKNG_DATA_DIRECTORY", &cand);
+            return;
+        }
+    }
+    if let Some(root) = ensure_bundled_data() {
+        std::env::set_var("PIPER_ESPEAKNG_DATA_DIRECTORY", &root);
+        return;
+    }
+    for cand in [
+        std::path::PathBuf::from(r"C:\Program Files\eSpeak NG"),
+        std::path::PathBuf::from(r"C:\Program Files (x86)\eSpeak NG"),
+    ] {
         if cand.join("espeak-ng-data").exists() {
             std::env::set_var("PIPER_ESPEAKNG_DATA_DIRECTORY", &cand);
             return;

@@ -9,6 +9,7 @@ repository.workspace = true
 espeak-rs = { version = "0.2", default-features = false }
 thiserror.workspace = true
 regex = "1"
+include_dir = "0.7"
 serde = { workspace = true, optional = true }
 
 [features]

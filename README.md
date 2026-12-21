@@ -52,9 +52,11 @@ Rust (stable, MSVC toolchain on Windows) plus, for building eSpeak NG through `e
 - CMake
 - LLVM / libclang (`LIBCLANG_PATH` or LLVM on `PATH` — `bindgen` needs `libclang.dll`)
 - Visual Studio C++ build tools (Windows) or `build-essential` (Linux)
-- eSpeak NG **runtime data** (`espeak-ng-data/`). Resolved from `PIPER_ESPEAKNG_DATA_DIRECTORY`,
-  next to the executable, the current directory, or the default Windows install path
-  (`C:\Program Files\eSpeak NG`).
+- eSpeak NG **runtime data**: bundled inside `styletts2-rs` (eSpeak NG 1.52 `espeak-ng-data`,
+  ~23 MB). On first use it is extracted to
+  `%LOCALAPPDATA%\Audio Mixer PRO\espeak-ng-data` — no separate eSpeak NG install is needed.
+  `PIPER_ESPEAKNG_DATA_DIRECTORY` or an `espeak-ng-data` folder next to the executable still
+  overrides the bundled copy.
 
 > If the system drive is low on space, point `CARGO_TARGET_DIR` to another drive before building,
 > e.g. `CARGO_TARGET_DIR=D:\cargo-target\amp_voicechanger_cloner`.
@@ -145,6 +147,20 @@ styletts2-rs serve --settings D:\cargo-target\serve_test\settings.ini --output-d
   `copy_to`, `copy_enabled`, `push_url`), persists them to `settings.ini`, and recomputes the
   reference style if `reference_voice` changed.
 - Request logging and per-request timing/RTF are printed to stdout; CORS is enabled.
+
+#### Optional: download models automatically
+
+The helper can fetch its models itself (the only runtime feature that uses the internet, and
+only when invoked explicitly):
+
+```powershell
+styletts2-rs --model-dir models/styletts2-libritts fetch-models --whisper-dir models/whisper-base.en
+```
+
+This downloads `openai/whisper-base.en` (config/tokenizer/safetensors) and the StyleTTS2
+LibriTTS checkpoint from Hugging Face, then converts the `.pth` to `model.safetensors` in Rust
+(folding weight/spectral norms) and deletes the raw `.pth`. The mixer's **VOICE → AI VOICE** tab
+has the same as a **Download Models** button.
 
 ### 5. `voice` — microphone → Whisper → StyleTTS 2 loop
 
