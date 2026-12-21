@@ -264,6 +264,7 @@ cargo test --release -p styletts2 --test parity full_forward_parity -- --nocaptu
 ## License
 
 GPL-3.0-or-later (see `LICENSE`), required because this workspace links eSpeak NG (GPLv3).
+Third-party components and crate licences are listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
 StyleTTS 2 code is MIT-licensed; its **pre-trained models** have additional usage terms: inform
 listeners that speech is synthesized unless you have permission from the voice's speaker. See the
 upstream StyleTTS 2 README for the full notice.
