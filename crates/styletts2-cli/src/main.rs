@@ -106,7 +106,7 @@ enum Cmd {
         #[arg(long)]
         list_devices: bool,
         /// Energy VAD threshold in dBFS
-        #[arg(long, default_value_t = -45.0)]
+        #[arg(long, allow_hyphen_values = true, default_value_t = -45.0)]
         vad_db: f32,
         /// Silence duration (ms) that ends an utterance
         #[arg(long, default_value_t = 800)]
