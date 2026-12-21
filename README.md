@@ -61,6 +61,16 @@ Rust (stable, MSVC toolchain on Windows) plus, for building eSpeak NG through `e
 > If the system drive is low on space, point `CARGO_TARGET_DIR` to another drive before building,
 > e.g. `CARGO_TARGET_DIR=D:\cargo-target\amp_voicechanger_cloner`.
 
+## Prebuilt release
+
+Windows x64 binary (GPU via CUDA with CPU fallback, eSpeak NG data bundled):
+
+- https://github.com/jaygeesuckatgaming/amp_voicechanger_cloner/releases/latest/download/styletts2-rs.exe
+
+Models are optional and downloaded on demand only: Whisper base.en + StyleTTS2 LibriTTS
+(`fetch-models`, about 1.1 GB from Hugging Face). The runtime never accesses the network
+unless you explicitly run `fetch-models` / `serve` push or click Install in the mixer.
+
 ## Quick start
 
 ### 1. Convert the PyTorch checkpoint
