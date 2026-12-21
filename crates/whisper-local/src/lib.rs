@@ -11,6 +11,8 @@ use candle_transformers::models::whisper::{self as m, audio, Config};
 use std::path::Path;
 use tokenizers::Tokenizer;
 
+pub mod streaming;
+
 const MEL_FILTERS_80_BYTES: &[u8] = include_bytes!("../assets/melfilters.bytes");
 const MEL_FILTERS_128_BYTES: &[u8] = include_bytes!("../assets/melfilters128.bytes");
 
@@ -176,10 +178,38 @@ impl WhisperRecognizer {
         self.multilingual
     }
 
+    fn is_text_token(&self, id: u32) -> bool {
+        self.tokenizer
+            .id_to_token(id)
+            .map(|token| !token.starts_with("<|"))
+            .unwrap_or(false)
+    }
+
+    /// Decodes text token IDs (skipping special tokens) to trimmed text.
+    pub fn decode_tokens(&self, tokens: &[u32]) -> Result<String> {
+        let text = self
+            .tokenizer
+            .decode(tokens, true)
+            .map_err(|e| anyhow!("whisper tokenizer decode: {e}"))?;
+        Ok(text.trim().to_string())
+    }
+
     /// Transcribes mono 16 kHz f32 audio (padded/truncated to 30 s) to text.
     pub fn transcribe(&mut self, audio_16k: &[f32]) -> Result<String> {
+        let (_, text) = self.transcribe_tokens(audio_16k, None)?;
+        Ok(text)
+    }
+
+    /// Transcribes a window and returns the generated text tokens together
+    /// with the decoded text. `initial_prompt` is optional preceding context
+    /// (used by the streaming processor when an old audio buffer is trimmed).
+    pub fn transcribe_tokens(
+        &mut self,
+        audio_16k: &[f32],
+        initial_prompt: Option<&str>,
+    ) -> Result<(Vec<u32>, String)> {
         if audio_16k.is_empty() {
-            return Ok(String::new());
+            return Ok((Vec::new(), String::new()));
         }
         // Whisper processes 30 s windows; cap the input at 30 s.
         let mut samples = audio_16k;
@@ -192,7 +222,6 @@ impl WhisperRecognizer {
         let mel = Tensor::from_vec(mel, (1, self.config.num_mel_bins, n_frames), &self.device)?;
 
         let audio_features = self.model.encoder.forward(&mel, true)?;
-        let sample_len = self.config.max_target_positions / 2;
         let mut tokens: Vec<u32> = vec![self.sot_token];
         if let Some(lang) = self.language_token {
             tokens.push(lang);
@@ -205,6 +234,34 @@ impl WhisperRecognizer {
         if let Some(nt) = self.no_timestamps_token {
             tokens.push(nt);
         }
+        let prefix_len = tokens.len();
+        if let Some(prompt) = initial_prompt.map(str::trim).filter(|p| !p.is_empty()) {
+            // Match OpenAI Whisper: prompts are encoded with a leading space so
+            // the first token carries a word boundary.
+            let encoded = self
+                .tokenizer
+                .encode(format!(" {prompt}"), false)
+                .map_err(|e| anyhow!("whisper tokenizer encode prompt: {e}"))?;
+            let mut ids: Vec<u32> = encoded
+                .get_ids()
+                .iter()
+                .copied()
+                .filter(|id| self.is_text_token(*id))
+                .collect();
+            // Whisper's context is 448 positions; keep the prompt short and use
+            // the most recent words.
+            const MAX_PROMPT_TOKENS: usize = 96;
+            if ids.len() > MAX_PROMPT_TOKENS {
+                ids = ids[ids.len() - MAX_PROMPT_TOKENS..].to_vec();
+            }
+            tokens.extend(ids);
+        }
+        let sample_len = self
+            .config
+            .max_target_positions
+            .saturating_sub(tokens.len())
+            .min(self.config.max_target_positions / 2)
+            .max(1);
 
         for i in 0..sample_len {
             let tokens_t = Tensor::new(tokens.as_slice(), &self.device)?.unsqueeze(0)?;
@@ -241,11 +298,16 @@ impl WhisperRecognizer {
             }
             tokens.push(next_token);
         }
+        let generated: Vec<u32> = tokens[prefix_len..]
+            .iter()
+            .copied()
+            .filter(|id| self.is_text_token(*id))
+            .collect();
         let text = self
             .tokenizer
-            .decode(&tokens, true)
+            .decode(&generated, true)
             .map_err(|e| anyhow!("whisper tokenizer decode: {e}"))?;
-        Ok(text.trim().to_string())
+        Ok((generated, text.trim().to_string()))
     }
 }
 

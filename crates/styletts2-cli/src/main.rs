@@ -157,6 +157,22 @@ enum Cmd {
         /// Do not play the synthesized audio
         #[arg(long)]
         no_play: bool,
+        /// Disable streaming and use the old wait-for-utterance-end pipeline
+        #[arg(long)]
+        batch: bool,
+        /// Play committed chunks immediately while still listening
+        /// (headphones recommended; speakers can feed the output back into the mic)
+        #[arg(long)]
+        full_duplex: bool,
+        /// Minimum new audio before a streaming Whisper update (ms)
+        #[arg(long, default_value_t = 600)]
+        min_chunk_ms: u64,
+        /// Maximum tokens per streaming StyleTTS2 synthesis chunk
+        #[arg(long, default_value_t = 48)]
+        chunk_tokens: usize,
+        /// Flush a committed phrase for pre-synthesis after this many words
+        #[arg(long, default_value_t = 8)]
+        chunk_words: usize,
     },
     /// Print checkpoint / configuration information
     Info,
@@ -386,6 +402,11 @@ fn main() -> Result<()> {
             once,
             test_wav,
             no_play,
+            batch,
+            full_duplex,
+            min_chunk_ms,
+            chunk_tokens,
+            chunk_words,
         } => {
             let args = voice::VoiceArgs {
                 model_dir: cli.model_dir.clone(),
@@ -414,6 +435,11 @@ fn main() -> Result<()> {
                 once,
                 test_wav,
                 no_play,
+                batch,
+                full_duplex,
+                min_chunk_ms,
+                chunk_tokens,
+                chunk_words,
             };
             voice::run(args)?;
         }

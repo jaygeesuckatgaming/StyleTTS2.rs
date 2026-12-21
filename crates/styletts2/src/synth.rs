@@ -323,6 +323,35 @@ pub fn synthesize(
     synthesize_long(model, text, ref_style, opts, noise)
 }
 
+/// Synthesizes text chunk by chunk and invokes `on_chunk` as soon as each
+/// chunk's waveform is ready. This lets callers start playback (or stream
+/// over HTTP) before the whole text has been synthesized. The waveform is
+/// identical to [`synthesize_long`] when chunk sizes match.
+pub fn synthesize_stream<F>(
+    model: &StyleTts2Model,
+    text: &str,
+    ref_style: &Tensor,
+    opts: &SynthesizeOptions,
+    noise: &mut dyn NoiseProvider,
+    max_chunk_tokens: usize,
+    mut on_chunk: F,
+) -> Result<()>
+where
+    F: FnMut(&[f32]) -> Result<()>,
+{
+    let max_tokens = max_chunk_tokens.max(1);
+    let chunks = split_text_chunks(text, max_tokens)?;
+    if chunks.is_empty() {
+        return Err(Error::msg("text is empty"));
+    }
+    for chunk in &chunks {
+        let tokens = styletts2_phonemize::text_to_ids(chunk)?;
+        let out = forward(model, &tokens, ref_style, opts, noise)?;
+        on_chunk(&out.wav)?;
+    }
+    Ok(())
+}
+
 /// Like [`synthesize`], with an explicit maximum tokens per chunk.
 pub fn synthesize_long(
     model: &StyleTts2Model,

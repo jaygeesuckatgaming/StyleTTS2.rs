@@ -16,6 +16,6 @@ pub use error::{Error, Result};
 pub use model::StyleTts2Model;
 pub use styletts2_phonemize as phonemize;
 pub use synth::{
-    compute_style, forward, split_text_chunks, synthesize, synthesize_long, ForwardOutputs,
-    SynthesizeOptions, CHUNK_TEXT_TOKENS, MAX_TEXT_TOKENS,
+    compute_style, forward, split_text_chunks, synthesize, synthesize_long, synthesize_stream,
+    ForwardOutputs, SynthesizeOptions, CHUNK_TEXT_TOKENS, MAX_TEXT_TOKENS,
 };

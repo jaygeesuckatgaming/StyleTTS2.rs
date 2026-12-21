@@ -239,6 +239,39 @@ Options: `--vad-db -45` (energy threshold dBFS), `--silence-ms 800` (end-of-utte
 (for multilingual Whisper models), `--once` (stop after one utterance), plus the same synthesis
 options as `synth` (`--steps`, `--scale`, `--alpha`, `--beta`, `--seed`).
 
+#### Streaming mode (default)
+
+`voice` uses a streaming pipeline by default (pass `--batch` for the old wait-for-end-of-utterance
+loop):
+
+- **Streaming Whisper**: while you speak, the current turn's 16 kHz audio buffer is re-transcribed
+  every `--min-chunk-ms` (default 600 ms) and LocalAgreement-2 commits only tokens that two
+  consecutive hypotheses agree on (ported Whisper-Streaming idea; model: `whisper-base.en`).
+  Committed text is printed as `[stt ...]`; unstable previews as `[stt partial ...]`.
+- **Streaming StyleTTS2**: committed text is split into phrases (sentence punctuation, or
+  `--chunk-words`, default 8 words) and pre-synthesized during speech; each phrase is synthesized
+  in chunks of up to `--chunk-tokens` (default 48 tokens) and queued.
+- **Turn-streaming default**: the pre-synthesized audio starts playing as soon as VAD detects the
+  end of your turn (the mic is drained while playing, as before), and the final tail keeps
+  streaming in while playback runs. This works with speakers without echoing the cloned voice back
+  into the microphone.
+- **`--full-duplex`** (experimental): plays committed audio while you are still speaking and keeps
+  listening. Use headphones — with speakers the mixer will hear its own output and feed back.
+- `--batch` keeps the previous wait-for-utterance-end behaviour (Whisper once on the full
+  utterance, full StyleTTS2 synthesis, then playback; still usable with `--test-wav`).
+
+```powershell
+# streaming is on by default; these are the tuning knobs
+styletts2-rs voice --reference voices\my_voice.wav `
+  --min-chunk-ms 600 --chunk-tokens 48 --chunk-words 8
+
+# experimental live playback (use headphones)
+styletts2-rs voice --reference voices\my_voice.wav --full-duplex
+
+# old batch pipeline
+styletts2-rs voice --batch --reference voices\my_voice.wav
+```
+
 ## Library API
 
 ```rust
@@ -256,8 +289,23 @@ let wav = styletts2::synthesize(&model, "Hello, world!", &ref_style, &opts, &mut
 audio::write_wav(std::path::Path::new("out.wav"), &wav, audio::TARGET_SR)?;
 ```
 
-`styletts2::forward()` exposes every intermediate tensor (`ForwardOutputs`) for debugging or
-feature extraction.
+For streaming synthesis, `styletts2::synthesize_stream` takes a callback and invokes it as soon
+as each phrase/chunk's waveform is ready (the same chunking can be used to start playback early):
+
+```rust
+let mut noise = SeededNoise::new(42);
+styletts2::synthesize_stream(
+    &model, "A long reply. With several sentences.", &ref_style, &opts, &mut noise, 48,
+    |chunk: &[f32]| {
+        // play or forward this 24 kHz mono chunk
+        Ok(())
+    },
+)?;
+```
+
+`whisper_local::streaming::StreamingAsr` exposes the LocalAgreement-2 streaming wrapper used by
+`voice` (`push_audio`, `process`, `finish`, `reset`). `styletts2::forward()` exposes every
+intermediate tensor (`ForwardOutputs`) for debugging or feature extraction.
 
 ## Tests
 
@@ -298,8 +346,9 @@ cargo test --release -p styletts2 --test parity full_forward_parity -- --nocaptu
 
 - HTTP server subcommand compatible with `watcher.py` (`POST /tts {"chatmessage": ...}`, `GET/POST
   /settings`, sentence splitting via `txtsplit`-like logic, optional WAV push/share copy).
-- Voice loop improvements: barge-in / full-duplex handling, streaming partial transcripts, better
-  VAD (e.g. Silero), `small.en`/multilingual Whisper model option, optional phrase-level control.
+- Voice loop improvements: echo cancellation/barge-in for full-duplex with speakers, better VAD
+  (e.g. Silero), `small.en`/multilingual Whisper model option, optional phrase-level control,
+  HTTP streaming endpoint (`serve`) and `synth --stream`.
 - `istftnet` decoder (LJSpeech), multilingual PL-BERT, faster model loading.
 
 ## License
