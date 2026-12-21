@@ -71,6 +71,35 @@ Models are optional and downloaded on demand only: Whisper base.en + StyleTTS2 L
 (`fetch-models`, about 1.1 GB from Hugging Face). The runtime never accesses the network
 unless you explicitly run `fetch-models` / `serve` push or click Install in the mixer.
 
+## Reference voice WAV
+
+Every synthesis (and `serve`) needs a **reference voice**: a short clean recording of the voice
+StyleTTS 2 should imitate. Only the timbre/style is taken from it, not the words, so the spoken
+text does not matter.
+
+- **Format:** uncompressed `.wav` (RIFF PCM or IEEE float). 8/16/24/32-bit integer or 32-bit
+  float samples are accepted; mono or stereo (stereo is averaged to mono). Any common sample
+  rate (16 kHz, 22.05 kHz, 44.1 kHz, 48 kHz, ...) is resampled to 24 kHz internally. Compressed
+  formats such as MP3, M4A, FLAC and OGG are **not** decoded - convert them to WAV first.
+- **Length: about 10 seconds** (roughly 6-15 s is the sweet spot). A very short clip (under
+  ~3 s) gives an unstable voice; longer clips mostly add processing time without improving the
+  style. One or two sentences read at a normal pace is ideal.
+- **Content:** a single speaker, close to the microphone, no music, noise, reverb or other
+  voices. Continuous natural speech works better than long pauses or isolated words. Leading and
+  trailing silence is trimmed automatically.
+- **Reuse:** compute the style vector once with `style --reference ... --out my_voice.style.json`
+  and pass `--style-file my_voice.style.json` to later runs (the mixer does the same
+  automatically).
+
+To prepare one with ffmpeg (10 seconds starting at 0:02, converted to 16-bit mono WAV):
+
+```powershell
+ffmpeg -i raw_recording.mp3 -ss 00:00:02 -t 10 -ac 1 -ar 24000 -c:a pcm_s16le voices\my_voice.wav
+```
+
+Or export from Audacity/any editor as **WAV, 16-bit PCM, mono** at 24 kHz (44.1/48 kHz also
+works).
+
 ## Quick start
 
 ### 1. Convert the PyTorch checkpoint
