@@ -4,21 +4,35 @@
 //! `tokenizer.json`, `model.safetensors`) and runs greedy decoding. The same
 //! `candle-core` device (CPU or CUDA) as the StyleTTS2 model is used.
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use candle_core::{DType, Device, IndexOp, Tensor};
 use candle_nn::VarBuilder;
 use candle_transformers::models::whisper::{self as m, audio, Config};
 use std::path::Path;
 use tokenizers::Tokenizer;
 
-const MEL_FILTERS_BYTES: &[u8] = include_bytes!("../assets/melfilters.bytes");
+const MEL_FILTERS_80_BYTES: &[u8] = include_bytes!("../assets/melfilters.bytes");
+const MEL_FILTERS_128_BYTES: &[u8] = include_bytes!("../assets/melfilters128.bytes");
 
-fn load_mel_filters() -> Vec<f32> {
-    assert_eq!(MEL_FILTERS_BYTES.len() % 4, 0);
-    MEL_FILTERS_BYTES
+/// Selects the mel filter bank matching `config.num_mel_bins` (80 for
+/// whisper-base/small/medium and their distil variants, 128 for large-v3 and
+/// distil-large-v3).
+fn load_mel_filters(num_mel_bins: usize) -> Result<Vec<f32>> {
+    let bytes = match num_mel_bins {
+        80 => MEL_FILTERS_80_BYTES,
+        128 => MEL_FILTERS_128_BYTES,
+        other => bail!("unsupported num_mel_bins={other} (supported: 80, 128)"),
+    };
+    if bytes.len() != num_mel_bins * 201 * 4 {
+        bail!(
+            "mel filter bank size mismatch for num_mel_bins={num_mel_bins}: {} bytes",
+            bytes.len()
+        );
+    }
+    Ok(bytes
         .chunks_exact(4)
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .collect()
+        .collect())
 }
 
 fn token_id(tokenizer: &Tokenizer, token: &str) -> Option<u32> {
@@ -138,12 +152,13 @@ impl WhisperRecognizer {
             _ => None,
         };
 
+        let mel_filters = load_mel_filters(config.num_mel_bins)?;
         Ok(Self {
             model,
             tokenizer,
             config,
             device: device.clone(),
-            mel_filters: load_mel_filters(),
+            mel_filters,
             suppress,
             begin_suppress,
             sot_token,

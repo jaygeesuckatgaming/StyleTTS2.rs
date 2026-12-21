@@ -2622,6 +2622,7 @@ dependencies = [
  "tiny_http",
  "ureq",
  "whisper-local",
+ "zip",
 ]
 
 [[package]]

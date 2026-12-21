@@ -1,5 +1,6 @@
 //! `styletts2-rs` command line interface.
 
+mod fetch;
 mod serve;
 mod voice;
 
@@ -77,6 +78,15 @@ enum Cmd {
         /// Precomputed style JSON (from the `style` subcommand); alternative to --reference
         #[arg(long)]
         style_file: Option<PathBuf>,
+    },
+    /// Optional: download Whisper + StyleTTS2 models (requires internet) and convert them
+    FetchModels {
+        /// Directory for the Whisper model files
+        #[arg(long, default_value = "models/whisper-base.en")]
+        whisper_dir: PathBuf,
+        /// Re-download and re-convert even if the files already exist
+        #[arg(long)]
+        force: bool,
     },
     /// Run the watcher.py-compatible HTTP server (/tts, /settings)
     Serve {
@@ -344,6 +354,9 @@ fn main() -> Result<()> {
                 player.sleep_until_end();
                 println!("playback finished ({:.2}s)", t_play.elapsed().as_secs_f64());
             }
+        }
+        Cmd::FetchModels { whisper_dir, force } => {
+            fetch::run_fetch_models(&cli.model_dir, &whisper_dir, force)?;
         }
         Cmd::Serve {
             settings,
