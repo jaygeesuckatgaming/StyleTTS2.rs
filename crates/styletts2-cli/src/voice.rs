@@ -108,7 +108,31 @@ where
     T: SizedSample + Sample,
     f32: Sample + FromSample<T>,
 {
-    let err_fn = |err| eprintln!("input stream error: {err}");
+    let last_warn = std::sync::Arc::new(std::sync::Mutex::new(
+        Instant::now() - Duration::from_secs(60),
+    ));
+    let err_fn = move |err: cpal::Error| {
+        match err.kind() {
+            // WASAPI shared-mode capture occasionally reports a buffer
+            // overrun/underrun (e.g. while the GPU is busy); the stream keeps
+            // running, so report it as a rate-limited warning instead of a
+            // fatal-looking error.
+            cpal::ErrorKind::Xrun => {
+                if let Ok(mut last) = last_warn.lock() {
+                    if last.elapsed() >= Duration::from_secs(10) {
+                        *last = Instant::now();
+                        println!(
+                            "[warn] microphone glitch (buffer overrun/underrun) - audio continues"
+                        );
+                    }
+                }
+            }
+            cpal::ErrorKind::DeviceChanged => {
+                println!("[warn] input device changed: {err}");
+            }
+            _ => eprintln!("input stream error: {err}"),
+        }
+    };
     let stream = device.build_input_stream(
         config.clone(),
         move |data: &[T], _: &_| {
