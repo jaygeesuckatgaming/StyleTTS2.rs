@@ -28,3 +28,6 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# local voice logs
+/voice_logs/

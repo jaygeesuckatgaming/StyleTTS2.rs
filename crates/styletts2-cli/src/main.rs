@@ -71,6 +71,9 @@ enum Cmd {
         /// Random seed for diffusion and decoder noise
         #[arg(long, default_value_t = 42)]
         seed: u64,
+        /// Output volume multiplier applied before saving/playing (1.0 = unchanged, 2.0 = +6 dB)
+        #[arg(long, default_value_t = 1.0)]
+        volume: f32,
         /// Precomputed style JSON (from the `style` subcommand); alternative to --reference
         #[arg(long)]
         style_file: Option<PathBuf>,
@@ -129,6 +132,9 @@ enum Cmd {
         beta: f64,
         #[arg(long, default_value_t = 42)]
         seed: u64,
+        /// Output volume multiplier applied before playback/saving (1.0 = unchanged, 2.0 = +6 dB)
+        #[arg(long, default_value_t = 1.0)]
+        volume: f32,
         /// Save every utterance wav + transcript into this directory
         #[arg(long)]
         save_dir: Option<PathBuf>,
@@ -209,6 +215,16 @@ fn style_from_json(s: &str, device: &Device) -> Result<candle_core::Tensor> {
     Ok(candle_core::Tensor::from_vec(v, (1, 256), device)?)
 }
 
+/// Applies a linear output gain and hard-limits to [-1, 1].
+fn apply_volume(samples: &mut [f32], gain: f32) {
+    if (gain - 1.0).abs() > 1e-6 {
+        let g = gain.max(0.0);
+        for sample in samples.iter_mut() {
+            *sample = (*sample * g).clamp(-1.0, 1.0);
+        }
+    }
+}
+
 fn main() -> Result<()> {
     styletts2_phonemize::auto_detect_data_dir();
     let cli = Cli::parse();
@@ -255,6 +271,7 @@ fn main() -> Result<()> {
             alpha,
             beta,
             seed,
+            volume,
             style_file,
         } => {
             let t_load = std::time::Instant::now();
@@ -285,8 +302,9 @@ fn main() -> Result<()> {
             };
             let mut noise = styletts2::rng::SeededNoise::new(seed);
             let t_synth = std::time::Instant::now();
-            let wav = styletts2::synthesize(&model, &text, &style, &opts, &mut noise)?;
+            let mut wav = styletts2::synthesize(&model, &text, &style, &opts, &mut noise)?;
             let synth_s = t_synth.elapsed().as_secs_f64();
+            apply_volume(&mut wav, volume);
             let audio_s = wav.len() as f64 / styletts2::audio::TARGET_SR as f64;
             println!(
                 "synthesized {:.2}s of audio at {} Hz in {:.2}s (RTF {:.2}) | load {:.2}s, style {:.2}s | device={}",
@@ -350,6 +368,7 @@ fn main() -> Result<()> {
             alpha,
             beta,
             seed,
+            volume,
             save_dir,
             once,
             test_wav,
@@ -377,6 +396,7 @@ fn main() -> Result<()> {
                     trim_end: 50,
                 },
                 seed,
+                volume,
                 save_dir,
                 once,
                 test_wav,

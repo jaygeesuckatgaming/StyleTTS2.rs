@@ -40,6 +40,8 @@ pub struct VoiceArgs {
     pub max_utterance_s: f32,
     pub opts: SynthesizeOptions,
     pub seed: u64,
+    /// Linear output volume multiplier applied before playback/saving.
+    pub volume: f32,
     pub save_dir: Option<PathBuf>,
     pub once: bool,
     pub test_wav: Option<PathBuf>,
@@ -235,7 +237,7 @@ impl Pipeline {
 
         let mut noise = styletts2::rng::SeededNoise::new(self.args.seed);
         let t1 = Instant::now();
-        let wav = styletts2::synthesize(
+        let mut wav = styletts2::synthesize(
             &self.tts_model,
             &text,
             &self.ref_style,
@@ -243,6 +245,12 @@ impl Pipeline {
             &mut noise,
         )?;
         let synth_s = t1.elapsed().as_secs_f64();
+        if (self.args.volume - 1.0).abs() > 1e-6 {
+            let g = self.args.volume.max(0.0);
+            for sample in wav.iter_mut() {
+                *sample = (*sample * g).clamp(-1.0, 1.0);
+            }
+        }
         let audio_s = wav.len() as f64 / styletts2::audio::TARGET_SR as f64;
         println!(
             "[tts {synth_s:.2}s] {audio_s:.2}s audio (RTF {:.2})",
