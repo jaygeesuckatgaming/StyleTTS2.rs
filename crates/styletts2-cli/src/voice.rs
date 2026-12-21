@@ -95,7 +95,10 @@ fn pick_input_device(host: &cpal::Host, needle: Option<&str>) -> Result<cpal::De
     }
 }
 
-fn pick_output_device(host: &cpal::Host, needle: Option<&str>) -> Result<Option<cpal::Device>> {
+pub(crate) fn pick_output_device(
+    host: &cpal::Host,
+    needle: Option<&str>,
+) -> Result<Option<cpal::Device>> {
     match needle {
         None => Ok(None),
         Some(needle) => {

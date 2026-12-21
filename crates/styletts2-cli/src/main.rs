@@ -57,6 +57,9 @@ enum Cmd {
         /// Do not play the synthesized audio through the default output device
         #[arg(long)]
         no_play: bool,
+        /// Output device name substring for playback (default: system default output)
+        #[arg(long)]
+        output_device: Option<String>,
         /// Style diffusion steps (watcher.py default: 10)
         #[arg(long, default_value_t = 10)]
         steps: usize,
@@ -292,6 +295,7 @@ fn main() -> Result<()> {
             reference,
             out,
             no_play,
+            output_device,
             steps,
             scale,
             alpha,
@@ -300,6 +304,17 @@ fn main() -> Result<()> {
             volume,
             style_file,
         } => {
+            let output_choice = match output_device.as_deref() {
+                Some(needle) => {
+                    let host = cpal::default_host();
+                    Some(
+                        voice::pick_output_device(&host, Some(needle))?.ok_or_else(|| {
+                            anyhow::anyhow!("no output device matching '{needle}'")
+                        })?,
+                    )
+                }
+                None => None,
+            };
             let t_load = std::time::Instant::now();
             let model =
                 styletts2::StyleTts2Model::load(&cli.model_dir.join("model.safetensors"), &device)
@@ -356,9 +371,15 @@ fn main() -> Result<()> {
             if !no_play {
                 // Play straight from the in-memory float samples (no file round-trip).
                 let t_play = std::time::Instant::now();
-                let mut stream_handle = rodio::DeviceSinkBuilder::open_default_sink().context(
-                    "opening default audio output device (use --no-play to disable playback)",
-                )?;
+                let mut stream_handle = match &output_choice {
+                    Some(dev) => rodio::DeviceSinkBuilder::from_device(dev.clone())
+                        .map_err(|e| anyhow::anyhow!("output device: {e}"))?
+                        .open_stream()
+                        .map_err(|e| anyhow::anyhow!("opening output stream: {e}"))?,
+                    None => rodio::DeviceSinkBuilder::open_default_sink().context(
+                        "opening default audio output device (use --no-play to disable playback)",
+                    )?,
+                };
                 stream_handle.log_on_drop(false);
                 let player = rodio::Player::connect_new(stream_handle.mixer());
                 let source = rodio::buffer::SamplesBuffer::new(
