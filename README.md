@@ -129,11 +129,11 @@ Drop-in replacement for `Gem-System-v2/tts/StyleTTS2/watcher.py` (same `settings
 
 ```powershell
 # Run from the folder containing settings.ini (e.g. ...\Gem-System-v2\tts\StyleTTS2)
-styletts2-rs --model-dir C:\Users\jayge\Documents\AI\amp_voicechanger_cloner\models\styletts2-libritts `
+styletts2-rs --model-dir models\styletts2-libritts `
   serve --settings settings.ini --output-dir ..\..\tts_output
 
 # from the repo root with a test settings file
-styletts2-rs serve --settings D:\cargo-target\serve_test\settings.ini --output-dir D:\cargo-target\serve_test\tts_output
+styletts2-rs serve --settings settings.ini --output-dir tts_output
 ```
 
 - Loads the model and computes the reference-voice style **once** at startup; each request only
@@ -176,7 +176,7 @@ styletts2-rs voice --list-devices
 
 # live loop: capture the mixer microphone, transcribe, speak with the cloned voice
 styletts2-rs voice --input-device "Audio Mixer Cable 01" `
-  --reference "C:\Users\jayge\Documents\AI\Gem-System-v2\tts\reference_voices\earn_lucky_pitch_minus_one_samplerate_44000_10sec.wav" `
+  --reference voices\my_voice.wav `
   --save-dir voice_logs
 
 # test the whole chain on a wav file instead of the mic
